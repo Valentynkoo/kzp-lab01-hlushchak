@@ -1,12 +1,18 @@
 package ua.lpnu.kzp;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Обробляє записи каталогу фільмів (варіант 8).
@@ -17,6 +23,9 @@ import java.util.Optional;
  * помилок.</p>
  */
 public final class MovieCatalogProcessor {
+
+    /** Роздільник рядків поточної ОС, той самий, що дає {@code %n}. */
+    private static final String LINE = String.format("%n");
 
     private MovieCatalogProcessor() {
     }
@@ -45,34 +54,32 @@ public final class MovieCatalogProcessor {
         return summarize(movies, errors);
     }
 
-    /** Обчислює показники за списком об'єктів, а не за полями з індексами. */
+    /**
+     * Обчислює показники потоковими запитами замість ручних циклів.
+     *
+     * <p>Лабораторна № 4: цикл із накопиченням суми та пошуком крайніх значень
+     * замінено на {@code average}, {@code max} і {@code min}. Збережено правило
+     * «за рівних значень лишається перший запис»: {@code Stream.max} і
+     * {@code Stream.min} за рівних елементів повертають перший. Порожній набір
+     * дає середнє 0.0 через {@code orElse}.</p>
+     */
     private static ProcessingResult summarize(List<Movie> movies, List<String> errors) {
-        double ratingSum = 0.0;
-        Movie longest = null;
-        Movie oldest = null;
-
-        for (Movie movie : movies) {
-            ratingSum += movie.getRating();
-            // Суворе порівняння: за рівних значень лишається перший запис.
-            if (longest == null || movie.getMinutes() > longest.getMinutes()) {
-                longest = movie;
-            }
-            if (oldest == null || movie.getYear() < oldest.getYear()) {
-                oldest = movie;
-            }
-        }
-
-        int count = movies.size();
-        // Порожній набір обробляємо окремо, щоб не ділити на нуль.
-        double averageRating = count == 0 ? 0.0 : ratingSum / count;
+        double averageRating = movies.stream()
+                .mapToDouble(Movie::getRating)
+                .average()
+                .orElse(0.0);
+        Optional<Movie> longest = movies.stream()
+                .max(Comparator.comparingInt(Movie::getMinutes));
+        Optional<Movie> oldest = movies.stream()
+                .min(Comparator.comparingInt(Movie::getYear));
 
         return new ProcessingResult(
-                count,
+                movies.size(),
                 averageRating,
-                longest == null ? null : longest.getTitle(),
-                longest == null ? 0 : longest.getMinutes(),
-                oldest == null ? null : oldest.getTitle(),
-                oldest == null ? 0 : oldest.getYear(),
+                longest.map(Movie::getTitle).orElse(null),
+                longest.map(Movie::getMinutes).orElse(0),
+                oldest.map(Movie::getTitle).orElse(null),
+                oldest.map(Movie::getYear).orElse(0),
                 errors,
                 movies);
     }
@@ -88,13 +95,8 @@ public final class MovieCatalogProcessor {
      * @return найкращий фільм або порожній {@code Optional}, якщо список порожній
      */
     public static Optional<Movie> bestRecommended(List<Movie> movies) {
-        Movie best = null;
-        for (Movie movie : movies) {
-            if (best == null || movie.recommendationScore() > best.recommendationScore()) {
-                best = movie;
-            }
-        }
-        return Optional.ofNullable(best);
+        return movies.stream()
+                .max(Comparator.comparingDouble(Movie::recommendationScore));
     }
 
     /**
@@ -104,14 +106,15 @@ public final class MovieCatalogProcessor {
      * @return кількість фільмів за видом у порядку оголошення enum
      */
     public static Map<MovieKind, Integer> countByKind(List<Movie> movies) {
-        Map<MovieKind, Integer> counts = new EnumMap<>(MovieKind.class);
-        for (MovieKind kind : MovieKind.values()) {
-            counts.put(kind, 0);
-        }
-        for (Movie movie : movies) {
-            counts.merge(movie.getKind(), 1, Integer::sum);
-        }
-        return counts;
+        Map<MovieKind, Long> grouped = movies.stream()
+                .collect(Collectors.groupingBy(Movie::getKind, Collectors.counting()));
+        // Усі види присутні в результаті: відсутній вид отримує 0.
+        return Arrays.stream(MovieKind.values())
+                .collect(Collectors.toMap(
+                        Function.identity(),
+                        kind -> grouped.getOrDefault(kind, 0L).intValue(),
+                        (first, second) -> first,
+                        () -> new EnumMap<>(MovieKind.class)));
     }
 
     /**
@@ -136,13 +139,9 @@ public final class MovieCatalogProcessor {
                     best.get().getTitle(), best.get().recommendationScore()));
         }
 
-        StringBuilder kinds = new StringBuilder();
-        for (Map.Entry<MovieKind, Integer> entry : countByKind(result.movies()).entrySet()) {
-            if (kinds.length() > 0) {
-                kinds.append(", ");
-            }
-            kinds.append(entry.getKey().label()).append(": ").append(entry.getValue());
-        }
+        String kinds = countByKind(result.movies()).entrySet().stream()
+                .map(entry -> entry.getKey().label() + ": " + entry.getValue())
+                .collect(Collectors.joining(", "));
         block.append(String.format(Locale.ROOT, "Фільмів за видом: %s%n", kinds));
         // HashSet скористається узгодженими equals і hashCode: дублікати не рахуються.
         block.append(String.format(Locale.ROOT, "Унікальних фільмів: %d%n",
@@ -184,5 +183,52 @@ public final class MovieCatalogProcessor {
         }
 
         return report.toString();
+    }
+
+    /**
+     * Формує блок «Потокові запити» з результатами п'яти запитів
+     * {@link MovieQueries}. Основний звіт і блок рекомендацій не змінюються: цей
+     * блок дописується після них. Форматування виконується тут, а не всередині
+     * колекторів.
+     *
+     * @param result результат {@link #processLines(List)}
+     * @return текст блоку, що починається з порожнього рядка
+     */
+    public static String formatQueries(ProcessingResult result) {
+        List<Movie> movies = result.movies();
+        StringBuilder block = new StringBuilder();
+        block.append(String.format(Locale.ROOT, "%nПотокові запити%n"));
+
+        String high = MovieQueries.titles(MovieQueries.highlyRated(movies)).stream()
+                .collect(Collectors.joining("; "));
+        block.append(String.format(Locale.ROOT, "Оцінка не нижче %.1f: %s%n",
+                MovieQueries.HIGH_RATING_THRESHOLD, high.isEmpty() ? "немає" : high));
+
+        Map<String, Double> byDirector = MovieQueries.averageRatingByDirector(movies);
+        // Рядки збираються через joining, без накопичення у зовнішній змінній у forEach.
+        String directorLines = byDirector.entrySet().stream()
+                .map(entry -> String.format(Locale.ROOT, "  %s: %.2f", entry.getKey(), entry.getValue()))
+                .collect(Collectors.joining(LINE));
+        block.append(String.format(Locale.ROOT, "Середня оцінка за режисером:%n%s%n",
+                directorLines.isEmpty() ? "  немає даних" : directorLines));
+
+        IntSummaryStatistics duration = MovieQueries.durationStatistics(movies);
+        if (duration.getCount() == 0) {
+            block.append(String.format(Locale.ROOT, "Тривалість, хв: немає даних%n"));
+        } else {
+            block.append(String.format(Locale.ROOT,
+                    "Тривалість, хв: кількість %d, сума %d, середня %.2f, мінімум %d, максимум %d%n",
+                    duration.getCount(), duration.getSum(), duration.getAverage(),
+                    duration.getMin(), duration.getMax()));
+        }
+
+        List<Movie> top = MovieQueries.topRated(movies, MovieQueries.TOP_LIMIT);
+        String topLines = IntStream.range(0, top.size())
+                .mapToObj(index -> String.format(Locale.ROOT, "  %d. %s (%.2f)",
+                        index + 1, top.get(index).getTitle(), top.get(index).getRating()))
+                .collect(Collectors.joining(LINE));
+        block.append(String.format(Locale.ROOT, "Топ-%d за оцінкою:%n%s%n",
+                MovieQueries.TOP_LIMIT, topLines.isEmpty() ? "  немає даних" : topLines));
+        return block.toString();
     }
 }
