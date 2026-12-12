@@ -3,8 +3,10 @@
 Курс «Кросплатформні засоби програмування». Варіант 8 — **«Каталог фільмів»**.
 Репозиторій наскрізний: лабораторна № 1 — перший прототип, лабораторна № 2 —
 перебудова на власні класи (`Movie`, `YearRating`) без зміни зовнішньої поведінки,
-лабораторна № 3 — спадкування й поліморфізм (`Movie` → `FeatureFilm`, `Documentary`).
-Звіт про поточну роботу — `REPORT.md`, про лабораторну № 2 — `docs/REPORT-lab02.md`.
+лабораторна № 3 — спадкування й поліморфізм (`Movie` → `FeatureFilm`, `Documentary`),
+лабораторна № 4 — потокова обробка даних (Stream API, клас `MovieQueries`).
+Звіт про поточну роботу — `REPORT.md`, про лабораторні № 2 і № 3 —
+`docs/REPORT-lab02.md` і `docs/REPORT-lab03.md`.
 
 ## Призначення
 
@@ -61,6 +63,7 @@ src/main/java/ua/lpnu/kzp/
 ├── CliOptions.java            # record: help, version, input, output
 ├── ApplicationController.java # керує роботою, повертає код завершення
 ├── MovieCatalogProcessor.java # список Movie -> показники -> текст звіту
+├── MovieQueries.java          # п'ять потокових запитів і Optional-пошук (Stream API)
 ├── ProcessingResult.java      # record: підсумок обробки
 ├── Movie.java                 # абстрактний базовий клас: спільні поля, інваріанти, equals/hashCode
 ├── FeatureFilm.java           # підтип: художній фільм, штраф за тривалість понад 150 хв
@@ -72,6 +75,25 @@ src/main/java/ua/lpnu/kzp/
 
 Потік даних: CSV-рядок → `Movie.fromCsv` → `MovieKind.create` → `FeatureFilm` або
 `Documentary` → `List<Movie>` → `ProcessingResult` → звіт.
+
+## Потокові запити (лабораторна № 4)
+
+Клас `MovieQueries` містить п'ять запитів Stream API й пошук через `Optional`. Вхідний
+список не змінюється, форматування тексту в запитах відсутнє.
+
+| Запит | Метод | Конвеєр | Результат |
+|---|---|---|---|
+| Відбір | `highlyRated` | `filter(рейтинг >= 8.0)` → `toList` | `List<Movie>` |
+| Перетворення | `titles` | `map(Movie::getTitle)` → `toList` | `List<String>` |
+| Групування | `averageRatingByDirector` | `groupingBy(режисер, TreeMap, averagingDouble)` | `Map<String, Double>` |
+| Статистика | `durationStatistics` | `collect(summarizingInt(тривалість))` | `IntSummaryStatistics` |
+| Топ-N | `topRated` | `sorted(рейтинг ↓, назва ↑)` → `limit(N)` → `toList` | `List<Movie>` |
+| Пошук | `findByTitle` | `filter(назва)` → `findFirst` | `Optional<Movie>` |
+
+Компаратор `comparingDouble(рейтинг).reversed().thenComparing(назва)`: `reversed()`
+застосовано лише до рейтингу. Результати запитів дописуються до звіту блоком
+«Потокові запити». Приклад набору з дублікатом, межею 8.0 і рівними оцінками —
+`data/input-queries.csv` (рядки умовні, створені для перевірки запитів).
 
 ## Спадкування й поліморфізм
 
@@ -147,7 +169,8 @@ java -jar target/lab01-<версія>.jar --input data/input.csv --output out/re
 
 Той самий текст записується у `out/report.txt`. Основний звіт збігається з виводом
 лабораторної роботи № 1 (це перевіряє `BehaviorComparisonTest`). Приклад з обома
-підтипами — `data/input-mixed.csv`:
+підтипами — `data/input-mixed.csv`; приклад для потокових запитів —
+`data/input-queries.csv` (команда та сама з іншим `--input`):
 
 ```text
 java -jar target/lab01-<версія>.jar --input data/input-mixed.csv --output out/mixed.txt

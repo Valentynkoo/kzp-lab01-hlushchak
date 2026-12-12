@@ -52,7 +52,8 @@ public final class ApplicationController {
         ProcessingResult result = MovieCatalogProcessor.processLines(lines);
         // Основний звіт збігається з лабораторною № 1; блок рекомендацій дописується після нього.
         String report = MovieCatalogProcessor.formatReport(result)
-                + MovieCatalogProcessor.formatRecommendations(result);
+                + MovieCatalogProcessor.formatRecommendations(result)
+                + MovieCatalogProcessor.formatQueries(result);
         System.out.print(report);
 
         try {
